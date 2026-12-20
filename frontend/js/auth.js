@@ -209,10 +209,14 @@ const AuthModule = (() => {
     statusEl.className = `otp-status ${type}`;
   }
 
-  function _showOtpHint(hintEl, _data, email) {
+  function _showOtpHint(hintEl, data, email) {
     if (!hintEl) return;
     hintEl.classList.remove('hidden');
-    hintEl.innerHTML = `📩 Verification OTP sent to <strong>${escHtml(email)}</strong>. Please check your inbox (valid for 10 minutes).`;
+    if (data.demo_mode && data.dev_otp) {
+      hintEl.innerHTML = `📩 OTP generated for <strong>${escHtml(email)}</strong> · Demo Code: <code>${escHtml(data.dev_otp)}</code>`;
+    } else {
+      hintEl.innerHTML = `📩 Verification OTP sent to <strong>${escHtml(email)}</strong>. Please check your inbox (valid for 10 minutes).`;
+    }
   }
 
   /* ── UI Bindings ────────────────────────────────────────────────────────── */

@@ -282,34 +282,34 @@ def _hash_otp(email: str, purpose: str, otp: str) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _send_otp_email(recipient_email: str, otp: str, purpose: str) -> None:
-    """Send OTP via configured SMTP server."""
+def _send_otp_email(recipient_email: str, otp: str, purpose: str) -> bool:
+    """Send OTP via SMTP if configured; otherwise log to console for local demo."""
     smtp_host = os.environ.get('SMTP_HOST', '').strip()
     smtp_port = int(os.environ.get('SMTP_PORT', '587'))
     smtp_user = os.environ.get('SMTP_USER', '').strip()
     smtp_pass = os.environ.get('SMTP_PASS', '').strip()
-    smtp_from = os.environ.get('SMTP_FROM', smtp_user).strip()
+    smtp_from = os.environ.get('SMTP_FROM', smtp_user or 'noreply@securevault.local').strip()
 
-    if not (smtp_host and smtp_user and smtp_pass):
-        raise RuntimeError(
-            'Email service is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS environment variables.'
+    if smtp_host and smtp_user and smtp_pass:
+        action_label = 'Account Registration' if purpose == 'register' else 'Password Reset'
+        msg = EmailMessage()
+        msg['Subject'] = f'SecureVault — {action_label} OTP: {otp}'
+        msg['From'] = smtp_from
+        msg['To'] = recipient_email
+        msg.set_content(
+            f"Your SecureVault verification code for {action_label} is:\n\n"
+            f"    {otp}\n\n"
+            f"This code expires in {OTP_EXPIRY_MINUTES} minutes. "
+            f"If you did not request this, ignore this email."
         )
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return True
 
-    action_label = 'Account Registration' if purpose == 'register' else 'Password Reset'
-    msg = EmailMessage()
-    msg['Subject'] = f'SecureVault — {action_label} OTP: {otp}'
-    msg['From'] = smtp_from
-    msg['To'] = recipient_email
-    msg.set_content(
-        f"Your SecureVault verification code for {action_label} is:\n\n"
-        f"    {otp}\n\n"
-        f"This code expires in {OTP_EXPIRY_MINUTES} minutes. "
-        f"If you did not request this, ignore this email."
-    )
-    with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_pass)
-        server.send_message(msg)
+    print(f"\n[SecureVault OTP] Purpose={purpose} | To={recipient_email} | Code={otp}\n")
+    return False
 
 
 def _verify_email_otp(email: str, purpose: str, otp: str, consume: bool = True) -> tuple[bool, str]:
@@ -397,20 +397,20 @@ def send_otp():
     db_session.commit()
 
     try:
-        _send_otp_email(email, otp, purpose)
-    except RuntimeError as exc:
-        db_session.query(EmailOTP).filter_by(email=email, purpose=purpose, used=0).update({'used': 1})
-        db_session.commit()
-        return jsonify({'error': str(exc)}), 503
+        sent_via_smtp = _send_otp_email(email, otp, purpose)
     except Exception as exc:
         db_session.query(EmailOTP).filter_by(email=email, purpose=purpose, used=0).update({'used': 1})
         db_session.commit()
         return jsonify({'error': f'Failed to send OTP email: {exc}'}), 500
 
-    return jsonify({
+    resp = {
         'message': f'OTP sent to {email}',
         'expires_in': OTP_EXPIRY_MINUTES * 60,
-    }), 200
+        'demo_mode': not sent_via_smtp,
+    }
+    if not sent_via_smtp:
+        resp['dev_otp'] = otp
+    return jsonify(resp), 200
 
 
 @app.route('/api/auth/verify-otp', methods=['POST'])
