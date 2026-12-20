@@ -14,7 +14,9 @@
 - 🔑 **Strong Key Derivation:** 100,000-iteration PBKDF2-SHA-256 with unique 128-bit cryptographic salts per operation.
 - 👥 **Recipients & Transfer Management:** Register peers, send transfer requests, and manage access authorizations in real time.
 - 📊 **Security Dashboard & Audit Log:** Real-time visibility into cryptographic configurations, architecture overview, and audit events.
-- 🎨 **Enterprise UI/UX:** Sleek dark navy (`#0B1220`) theme with crisp typography, subtle slate borders, and responsive desktop/mobile ergonomics.
+- 📧 **Email OTP Registration & Password Reset:** Account creation verifies email ownership with a 6-digit OTP; Forgot Password validates username, registered email, and email OTP before resetting credentials.
+- 🧊 **3D Spatial UI/UX Engine:** Real-time 3D perspective horizon grid, dual counter-rotating geodesic vault core, 60fps lerped 3D tilt cards with directional rim-lighting, and 3D modal/section transitions.
+- 🎨 **Enterprise UI/UX:** Sleek dark navy (`#0B1220`) theme with machined-glass surfaces, crisp typography, and responsive desktop/mobile ergonomics.
 
 ---
 
@@ -106,16 +108,19 @@ Message and Image ED/
 ├── frontend/
 │   ├── index.html              # Single Page Application (SPA) structure
 │   ├── css/
-│   │   └── style.css           # Enterprise cybersecurity UI stylesheet
+│   │   ├── style.css           # Enterprise cybersecurity UI stylesheet
+│   │   └── style3d.css         # 3D spatial animations, rim-lighting & depth system
 │   └── js/
-│       ├── app.js              # SPA router, UI event bindings, and particle canvas
-│       ├── auth.js             # Authentication & session token manager
+│       ├── app.js              # SPA router, UI event bindings, and layout controller
+│       ├── auth.js             # Auth, email OTP verification, password reset & sessions
 │       ├── crypto.js           # Client-side WebCrypto AES-GCM & PBKDF2 logic
 │       ├── images.js           # Image encryption, upload, and local decryption
 │       ├── messages.js         # Message encryption, compose, and inbox workflows
-│       └── recipients.js       # Recipient discovery & transfer authorization
+│       ├── recipients.js       # Recipient discovery & transfer authorization
+│       ├── scene3d.js          # 3D perspective horizon grid & geodesic vault core canvas
+│       └── ux3d.js             # 60fps lerped 3D card tilt & specular sheen controller
 │
-│
+├── .env.example                # Environment variable template (SMTP & SECRET_KEY)
 ├── run.py                      # Application launcher / local dev server
 └── README.md                   # Project documentation
 ```
@@ -140,6 +145,22 @@ Message and Image ED/
    pip install -r backend/requirements.txt
    ```
 
+### Email & Environment Configuration (`.env`)
+
+1. Copy `.env.example` to `.env` in the project root:
+   ```bash
+   cp .env.example .env
+   ```
+2. Configure SMTP credentials in `.env` (for example, a Gmail App Password) to send OTP emails directly to users' inboxes:
+   ```env
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=your_email@gmail.com
+   SMTP_PASS=your_16_char_app_password
+   SMTP_FROM=your_email@gmail.com
+   ```
+   *(If SMTP credentials are left blank, SecureVault runs in **Demo Mode** and displays the generated OTP in the UI hint and server console for local testing.)*
+
 ### Running the Application
 
 1. Start the SecureVault server:
@@ -158,11 +179,13 @@ Message and Image ED/
 
 ## 📡 API Reference
 
-### Authentication
-- `POST /api/register` — Register a new account (hashes password with Argon2id).
-- `POST /api/login` — Authenticate and receive a session bearer token.
-- `POST /api/logout` — Invalidate user session.
-- `GET /api/me` — Retrieve current authenticated user profile.
+### Authentication & OTP
+- `POST /api/auth/send-otp` — Generate and send a 6-digit email OTP (`purpose`: `register` or `reset`).
+- `POST /api/auth/verify-otp` — Verify a 6-digit email OTP prior to submission.
+- `POST /api/auth/register` — Register a new account with email OTP verification (hashes password with Argon2id).
+- `POST /api/auth/login` — Authenticate and receive a session bearer token.
+- `POST /api/auth/logout` — Invalidate user session.
+- `POST /api/auth/forgot-password/reset` — Reset password using username, registered email, and email OTP.
 
 ### Messages
 - `POST /api/messages` — Send an encrypted message ciphertext blob to a recipient.
