@@ -52,9 +52,13 @@ def _load_dotenv(env_path: str) -> None:
 
 _load_dotenv(os.path.join(PROJECT_DIR, '.env'))
 
-# Store DB and blobs in local AppData to avoid OneDrive / network drive issues
-# (SQLite cannot open files on network-mapped or OneDrive-placeholder paths)
-_LOCAL_DATA   = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SecureVault')
+# Store DB and blobs in local AppData on desktop, or /tmp on Vercel serverless
+# (SQLite cannot open files on network-mapped or OneDrive-placeholder paths,
+#  and Vercel serverless filesystems are read-only outside /tmp)
+if os.environ.get('VERCEL'):
+    _LOCAL_DATA = os.path.join('/tmp', 'SecureVault')
+else:
+    _LOCAL_DATA = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SecureVault')
 BLOB_DIR      = os.path.join(_LOCAL_DATA, 'encrypted_blobs')
 DB_PATH       = os.path.join(_LOCAL_DATA, 'secure_vault.db')
 

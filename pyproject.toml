@@ -1,0 +1,14 @@
+[project]
+name = "securevault"
+version = "1.0.0"
+description = "SecureVault — End-to-End Encrypted Messaging & Image Exchange"
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0.0",
+    "flask-cors>=4.0.0",
+    "argon2-cffi>=23.1.0",
+    "sqlalchemy>=2.0.0",
+]
+
+[tool.vercel]
+entrypoint = "backend.app:app"
