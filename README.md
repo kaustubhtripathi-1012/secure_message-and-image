@@ -23,47 +23,15 @@
 ## 🔐 Cryptographic Architecture
 
 ```
-+-------------------------------------------------------------------------+
-|                              YOUR BROWSER                               |
-|                                                                         |
-|  [ Plaintext Message / Image ]                                          |
-|                |                                                        |
-|                v                                                        |
-|  [ PBKDF2-SHA-256 Key Derivation ] <--- (User Passphrase + 128-bit Salt)|
-|                |                                                        |
-|                v                                                        |
-|  [ AES-256-GCM Encryptor ] <----------- (96-bit Unique Nonce / IV)      |
-|                |                                                        |
-|                v                                                        |
-|  [ Ciphertext + 128-bit Auth Tag + Salt + IV ]                          |
-+-------------------------------------------------------------------------+
-                                 |
-                                 | HTTPS / TLS (Encrypted Transport)
-                                 v
-+-------------------------------------------------------------------------+
-|                          ZERO-KNOWLEDGE SERVER                          |
-|                                                                         |
-|  - Stores Opaque Ciphertext Blobs & Metadata                            |
-|  - Hashes Passwords with Argon2id                                       |
-|  - CANNOT read or decrypt messages or images                            |
-+-------------------------------------------------------------------------+
-                                 |
-                                 | HTTPS / TLS (Encrypted Transport)
-                                 v
-+-------------------------------------------------------------------------+
-|                            RECIPIENT BROWSER                            |
-|                                                                         |
-|  [ Retrieve Ciphertext + Tag + Salt + IV ]                              |
-|                |                                                        |
-|                v                                                        |
-|  [ PBKDF2-SHA-256 Key Derivation ] <--- (Matching Shared Passphrase)    |
-|                |                                                        |
-|                v                                                        |
-|  [ AES-256-GCM Decryptor & Tag Verifier ]                               |
-|                |                                                        |
-|                v                                                        |
-|  [ Authenticated Plaintext Output ]                                     |
-+-------------------------------------------------------------------------+
+Sender Browser:    Plaintext ──▶ PBKDF2-SHA-256 (Passphrase + 128-bit Salt) ──▶ AES-256-GCM (96-bit IV) ──▶ Ciphertext + Tag
+                         │
+                   HTTPS / TLS
+                         ▼
+Zero-Knowledge:    Stores only Ciphertext + Salt + IV (Argon2id auth; zero plaintext access)
+                         │
+                   HTTPS / TLS
+                         ▼
+Recipient Browser: Ciphertext + Tag ──▶ PBKDF2-SHA-256 (Matching Passphrase) ──▶ AES-256-GCM Verify & Decrypt ──▶ Plaintext
 ```
 
 ### Cryptographic Parameters
