@@ -6,11 +6,14 @@ Flask Backend API  •  v1.0
 
 import os
 import re
+import json
 import uuid
 import secrets
 import hashlib
 import smtplib
 import datetime
+import urllib.request
+import urllib.error
 from email.message import EmailMessage
 from functools import wraps
 
@@ -287,29 +290,70 @@ def _hash_otp(email: str, purpose: str, otp: str) -> str:
 
 
 def _send_otp_email(recipient_email: str, otp: str, purpose: str) -> bool:
-    """Send OTP via SMTP if configured; otherwise log to console for local demo."""
+    """Send OTP via Resend HTTPS API or SMTP (465 SSL / 587 STARTTLS); else demo log."""
+    action_label = 'Account Registration' if purpose == 'register' else 'Password Reset'
+    subject = f'SecureVault — {action_label} OTP: {otp}'
+    body_text = (
+        f"Your SecureVault verification code for {action_label} is:\n\n"
+        f"    {otp}\n\n"
+        f"This code expires in {OTP_EXPIRY_MINUTES} minutes. "
+        f"If you did not request this, ignore this email."
+    )
+
+    # 1. Preferred on Vercel Serverless: HTTPS Email API (Resend)
+    resend_key = os.environ.get('RESEND_API_KEY', '').strip()
+    if resend_key:
+        sender = (
+            os.environ.get('RESEND_FROM', '').strip()
+            or os.environ.get('SMTP_FROM', '').strip()
+            or 'SecureVault <onboarding@resend.dev>'
+        )
+        req = urllib.request.Request(
+            'https://api.resend.com/emails',
+            data=json.dumps({
+                'from': sender,
+                'to': [recipient_email],
+                'subject': subject,
+                'text': body_text,
+            }).encode('utf-8'),
+            headers={
+                'Authorization': f'Bearer {resend_key}',
+                'Content-Type': 'application/json',
+            },
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    return True
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode('utf-8', errors='ignore')
+            raise RuntimeError(f'Email API error ({exc.code}): {err_body}')
+
+    # 2. SMTP (Port 465 SSL or Port 587 STARTTLS)
     smtp_host = os.environ.get('SMTP_HOST', '').strip()
     smtp_port = int(os.environ.get('SMTP_PORT', '587'))
     smtp_user = os.environ.get('SMTP_USER', '').strip()
-    smtp_pass = os.environ.get('SMTP_PASS', '').strip()
+    smtp_pass = os.environ.get('SMTP_PASS', '').strip().replace(' ', '')
     smtp_from = os.environ.get('SMTP_FROM', smtp_user or 'noreply@securevault.local').strip()
 
     if smtp_host and smtp_user and smtp_pass:
-        action_label = 'Account Registration' if purpose == 'register' else 'Password Reset'
         msg = EmailMessage()
-        msg['Subject'] = f'SecureVault — {action_label} OTP: {otp}'
+        msg['Subject'] = subject
         msg['From'] = smtp_from
         msg['To'] = recipient_email
-        msg.set_content(
-            f"Your SecureVault verification code for {action_label} is:\n\n"
-            f"    {otp}\n\n"
-            f"This code expires in {OTP_EXPIRY_MINUTES} minutes. "
-            f"If you did not request this, ignore this email."
-        )
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-            server.starttls()
-            server.login(smtp_user, smtp_pass)
-            server.send_message(msg)
+        msg.set_content(body_text)
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
         return True
 
     print(f"\n[SecureVault OTP] Purpose={purpose} | To={recipient_email} | Code={otp}\n")
