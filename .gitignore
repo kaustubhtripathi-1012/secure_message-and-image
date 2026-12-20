@@ -29,6 +29,11 @@ wheels/
 encrypted_blobs/
 secure_vault.db
 
+# Environment / Secrets
+.env
+.env.local
+.env.*.local
+
 # IDE / OS
 .vscode/
 .idea/

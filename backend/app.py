@@ -30,7 +30,27 @@ from argon2.exceptions import VerifyMismatchError, InvalidHashError
 # Resolve all paths relative to this file's real location
 _THIS_FILE    = os.path.realpath(os.path.abspath(__file__))
 BASE_DIR      = os.path.dirname(_THIS_FILE)
-FRONTEND_DIR  = os.path.normpath(os.path.join(BASE_DIR, '..', 'frontend'))
+PROJECT_DIR   = os.path.normpath(os.path.join(BASE_DIR, '..'))
+FRONTEND_DIR  = os.path.normpath(os.path.join(PROJECT_DIR, 'frontend'))
+
+
+def _load_dotenv(env_path: str) -> None:
+    """Load key=value pairs from .env into os.environ if not already set."""
+    if not os.path.isfile(env_path):
+        return
+    with open(env_path, 'r', encoding='utf-8') as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            key, val = line.split('=', 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and val and key not in os.environ:
+                os.environ[key] = val
+
+
+_load_dotenv(os.path.join(PROJECT_DIR, '.env'))
 
 # Store DB and blobs in local AppData to avoid OneDrive / network drive issues
 # (SQLite cannot open files on network-mapped or OneDrive-placeholder paths)
