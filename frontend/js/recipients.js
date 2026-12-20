@@ -492,8 +492,11 @@ const RecipientSearchModule = (() => {
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(typeof AuthModule !== 'undefined' ? AuthModule.authHeader() : {}),
+        },
+        body: JSON.stringify({ username, password, quick_register: true }),
       });
       const data = await res.json().catch(() => ({}));
 

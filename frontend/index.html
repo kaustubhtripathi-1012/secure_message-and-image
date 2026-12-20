@@ -13,6 +13,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
     rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/style3d.css" />
 </head>
 
 <body>
@@ -42,30 +43,36 @@
 
         <!-- Recipients Nav Button: Icon + Name by default -->
         <div class="nav-recipient-container" id="nav-recipient-container">
-          <button type="button" class="nav-btn nav-rec-btn" id="btn-toggle-recipient-box" data-tab="recipients" aria-controls="nav-recipient-dropdown" title="Recipients and transfer requests" disabled>
+          <button type="button" class="nav-btn nav-rec-btn" id="btn-toggle-recipient-box" data-tab="recipients"
+            aria-controls="nav-recipient-dropdown" title="Recipients and transfer requests" disabled>
             <span aria-hidden="true">👥</span>
             <span>Recipients</span>
             <span class="nav-rec-badge hidden" id="nav-rec-badge">0</span>
           </button>
 
           <!-- Dropdown search results & transfer requests (opens on click) -->
-          <div class="recipient-dropdown hidden" id="nav-recipient-dropdown" role="dialog" aria-modal="true" aria-label="Registered recipients and transfer requests">
+          <div class="recipient-dropdown hidden" id="nav-recipient-dropdown" role="dialog" aria-modal="true"
+            aria-label="Registered recipients and transfer requests">
             <div class="rec-dropdown-head">
               <div class="rec-dropdown-head-title">
                 <span aria-hidden="true">👥</span>
                 <span>Recipients &amp; Transfers</span>
                 <span class="rec-count-badge" id="rec-count-badge">0</span>
               </div>
-              <button type="button" class="rec-close-btn" id="btn-close-rec-dropdown" title="Close panel" aria-label="Close">✕</button>
+              <button type="button" class="rec-close-btn" id="btn-close-rec-dropdown" title="Close panel"
+                aria-label="Close">✕</button>
             </div>
 
             <!-- Search & Add Recipient Bar (Accessible inside dropdown on Desktop & Mobile) -->
             <div class="rec-panel-search-bar" id="rec-panel-search-bar">
               <div class="rec-panel-input-wrap">
                 <span class="rec-panel-search-icon" aria-hidden="true">🔍</span>
-                <input type="text" id="rec-panel-search-input" class="rec-panel-search-input" placeholder="Search recipient by username…" autocomplete="off" spellcheck="false" aria-label="Search recipient" />
+                <input type="text" id="rec-panel-search-input" class="rec-panel-search-input"
+                  placeholder="Search recipient by username…" autocomplete="off" spellcheck="false"
+                  aria-label="Search recipient" />
               </div>
-              <button type="button" class="btn btn-primary btn-panel-add-rec" id="btn-panel-add-rec" title="Add / Register new recipient" aria-label="Add new recipient">
+              <button type="button" class="btn btn-primary btn-panel-add-rec" id="btn-panel-add-rec"
+                title="Add / Register new recipient" aria-label="Add new recipient">
                 <span>➕</span> Add
               </button>
             </div>
@@ -94,7 +101,8 @@
       </nav>
 
       <div class="header-user" id="header-user">
-        <button type="button" class="btn-icon mobile-rec-toggle" id="btn-mobile-rec-search" title="Search recipients" aria-label="Search recipients" style="display:none;">
+        <button type="button" class="btn-icon mobile-rec-toggle" id="btn-mobile-rec-search" title="Search recipients"
+          aria-label="Search recipients" style="display:none;">
           <span aria-hidden="true">🔍</span>
           <span class="mobile-badge" id="mobile-header-rec-badge" style="display:none;">0</span>
         </button>
@@ -149,7 +157,10 @@
                 spellcheck="false" required />
             </div>
             <div class="form-group">
-              <label for="login-password">Password</label>
+              <div class="label-row">
+                <label for="login-password">Password</label>
+                <button type="button" class="auth-link-btn" id="forgot-pw-link">Forgot password?</button>
+              </div>
               <div class="pw-wrap">
                 <input type="password" id="login-password" name="password" placeholder="••••••••"
                   autocomplete="current-password" required />
@@ -169,6 +180,26 @@
               <label for="reg-username">Username <small>(3–32 chars, a-z 0-9 _-)</small></label>
               <input type="text" id="reg-username" name="username" placeholder="choose_username" autocomplete="username"
                 spellcheck="false" required minlength="3" maxlength="32" />
+            </div>
+            <div class="form-group">
+              <label for="reg-email">Email Address <small>(OTP verification required)</small></label>
+              <div class="otp-input-row">
+                <input type="email" id="reg-email" name="email" placeholder="you@example.com" autocomplete="email"
+                  spellcheck="false" required />
+                <button type="button" class="btn btn-ghost btn-otp" id="reg-send-otp-btn">Send OTP</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <div class="label-row">
+                <label for="reg-otp">Email OTP <small>(6-digit code)</small></label>
+                <span id="reg-otp-status" class="otp-status hidden"></span>
+              </div>
+              <div class="otp-input-row">
+                <input type="text" id="reg-otp" name="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}"
+                  placeholder="Enter 6-digit OTP" autocomplete="one-time-code" required />
+                <button type="button" class="btn btn-ghost btn-otp" id="reg-verify-otp-btn">Verify OTP</button>
+              </div>
+              <div id="reg-otp-hint" class="otp-hint hidden" aria-live="polite"></div>
             </div>
             <div class="form-group">
               <label for="reg-password">Password <small>(min 8 characters)</small></label>
@@ -191,6 +222,58 @@
             <div id="register-error" class="form-error" role="alert" hidden></div>
             <button type="submit" class="btn btn-primary btn-full" id="register-btn">
               <span aria-hidden="true">✨</span> Create Account
+            </button>
+          </form>
+
+          <!-- Forgot Password Form -->
+          <form id="forgot-form" class="auth-form hidden" role="tabpanel" aria-label="Reset password" novalidate>
+            <div class="forgot-header">
+              <button type="button" class="auth-link-btn" id="back-to-login-btn">← Back to Login</button>
+              <span class="forgot-title">Reset Password</span>
+            </div>
+            <div class="form-group">
+              <label for="forgot-username">Username</label>
+              <input type="text" id="forgot-username" name="username" placeholder="your_username"
+                autocomplete="username" spellcheck="false" required />
+            </div>
+            <div class="form-group">
+              <label for="forgot-email">Registered Email</label>
+              <div class="otp-input-row">
+                <input type="email" id="forgot-email" name="email" placeholder="you@example.com" autocomplete="email"
+                  spellcheck="false" required />
+                <button type="button" class="btn btn-ghost btn-otp" id="forgot-send-otp-btn">Send OTP</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <div class="label-row">
+                <label for="forgot-otp">Email OTP <small>(6-digit code)</small></label>
+                <span id="forgot-otp-status" class="otp-status hidden"></span>
+              </div>
+              <input type="text" id="forgot-otp" name="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}"
+                placeholder="Enter 6-digit OTP from email" autocomplete="one-time-code" required />
+              <div id="forgot-otp-hint" class="otp-hint hidden" aria-live="polite"></div>
+            </div>
+            <div class="form-group">
+              <label for="forgot-new-password">New Password <small>(min 8 characters)</small></label>
+              <div class="pw-wrap">
+                <input type="password" id="forgot-new-password" name="new_password" placeholder="••••••••"
+                  autocomplete="new-password" required minlength="8" />
+                <button type="button" class="pw-toggle" data-target="forgot-new-password"
+                  aria-label="Toggle visibility">👁</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="forgot-confirm-password">Confirm New Password</label>
+              <div class="pw-wrap">
+                <input type="password" id="forgot-confirm-password" name="confirm_new_password" placeholder="••••••••"
+                  autocomplete="new-password" required />
+                <button type="button" class="pw-toggle" data-target="forgot-confirm-password"
+                  aria-label="Toggle visibility">👁</button>
+              </div>
+            </div>
+            <div id="forgot-error" class="form-error" role="alert" hidden></div>
+            <button type="submit" class="btn btn-primary btn-full" id="forgot-reset-btn">
+              <span aria-hidden="true">🔄</span> Reset Password
             </button>
           </form>
         </div>
@@ -571,11 +654,14 @@
             <div class="mini-tabs" role="tablist" id="audit-filter-tabs" style="margin-left: auto;">
               <button class="mini-tab active" data-filter="all" role="tab" id="audit-tab-all">All (20)</button>
               <button class="mini-tab" data-filter="auth" role="tab" id="audit-tab-auth">🔑 Login / Sign Out</button>
-              <button class="mini-tab" data-filter="content" role="tab" id="audit-tab-content">💬 Messages &amp; 🖼️ Images</button>
+              <button class="mini-tab" data-filter="content" role="tab" id="audit-tab-content">💬 Messages &amp; 🖼️
+                Images</button>
             </div>
             <div style="display: flex; gap: 0.4rem; align-items: center;">
               <button class="btn btn-ghost btn-sm" id="refresh-audit" title="Refresh audit log">↺ Refresh</button>
-              <button class="btn btn-ghost btn-sm" id="btn-clear-audit" style="color: #f87171; border-color: rgba(239, 68, 68, 0.3);" title="Clear audit log">🗑 Clear Log</button>
+              <button class="btn btn-ghost btn-sm" id="btn-clear-audit"
+                style="color: #f87171; border-color: rgba(239, 68, 68, 0.3);" title="Clear audit log">🗑 Clear
+                Log</button>
             </div>
           </div>
           <div class="card-body">
@@ -605,20 +691,24 @@
         <form id="add-recipient-form" novalidate>
           <div class="form-group">
             <label for="add-rec-username">Recipient Username</label>
-            <input type="text" id="add-rec-username" placeholder="e.g. kaustubh, raghav…" autocomplete="off" required spellcheck="false" />
+            <input type="text" id="add-rec-username" placeholder="e.g. kaustubh, raghav…" autocomplete="off" required
+              spellcheck="false" />
           </div>
           <div class="form-group">
             <label for="add-rec-password">Password</label>
             <div class="pw-wrap">
               <input type="password" id="add-rec-password" value="password123" placeholder="password123" required />
-              <button type="button" class="pw-toggle" data-target="add-rec-password" aria-label="Toggle visibility">👁</button>
+              <button type="button" class="pw-toggle" data-target="add-rec-password"
+                aria-label="Toggle visibility">👁</button>
             </div>
-            <span class="form-hint" style="font-size: 0.72rem; color: var(--text-3); margin-top: 0.3rem; display: block;">
+            <span class="form-hint"
+              style="font-size: 0.72rem; color: var(--text-3); margin-top: 0.3rem; display: block;">
               Default password set to <code>password123</code>
             </span>
           </div>
           <div id="add-rec-error" class="form-error" role="alert" hidden></div>
-          <button type="submit" class="btn btn-primary btn-full" id="btn-submit-add-recipient" style="margin-top: 0.5rem;">
+          <button type="submit" class="btn btn-primary btn-full" id="btn-submit-add-recipient"
+            style="margin-top: 0.5rem;">
             <span>➕</span> Register &amp; Select Recipient
           </button>
         </form>
@@ -658,12 +748,13 @@
   <div class="recipient-backdrop hidden" id="rec-dropdown-backdrop" aria-hidden="true"></div>
 
   <!-- ───────── Scripts ───────── -->
-  <link rel="stylesheet" href="./css/style.css" />
   <script src="./js/crypto.js"></script>
   <script src="./js/auth.js"></script>
   <script src="./js/messages.js"></script>
   <script src="./js/images.js"></script>
   <script src="./js/recipients.js"></script>
+  <script src="./js/scene3d.js"></script>
+  <script src="./js/ux3d.js"></script>
   <script src="./js/app.js"></script>
 </body>
 

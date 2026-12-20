@@ -300,8 +300,17 @@ const App = (() => {
 
   /* ── Init ──────────────────────────────────────────────────────────────── */
   function init() {
-    // Canvas particles
-    initCanvas();
+    // 3D Particle & Cryptographic Core Canvas
+    if (typeof Scene3D !== 'undefined') {
+      Scene3D.init();
+    } else {
+      initCanvas();
+    }
+
+    // 3D Interactive UX Controller
+    if (typeof UX3D !== 'undefined') {
+      UX3D.init();
+    }
 
     // Nav buttons
     document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {

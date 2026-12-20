@@ -5,10 +5,13 @@ Flask Backend API  •  v1.0
 """
 
 import os
+import re
 import uuid
 import secrets
 import hashlib
+import smtplib
 import datetime
+from email.message import EmailMessage
 from functools import wraps
 
 from flask import Flask, request, jsonify, send_from_directory, send_file
@@ -53,11 +56,25 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = 'users'
-    id            = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    username      = Column(String(64),  unique=True, nullable=False)
-    password_hash = Column(String(256), nullable=False)
-    status        = Column(String(16),  default='active')
-    created_at    = Column(DateTime,    default=datetime.datetime.utcnow)
+    id             = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    username       = Column(String(64),  unique=True, nullable=False)
+    email          = Column(String(254), unique=True, nullable=True)
+    email_verified = Column(Integer,     default=0)
+    password_hash  = Column(String(256), nullable=False)
+    status         = Column(String(16),  default='active')
+    created_at     = Column(DateTime,    default=datetime.datetime.utcnow)
+
+
+class EmailOTP(Base):
+    __tablename__ = 'email_otps'
+    id         = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    email      = Column(String(254), nullable=False, index=True)
+    purpose    = Column(String(16),  nullable=False)  # 'register' | 'reset'
+    otp_hash   = Column(String(64),  nullable=False)
+    expires_at = Column(DateTime,    nullable=False)
+    used       = Column(Integer,     default=0)
+    attempts   = Column(Integer,     default=0)
+    created_at = Column(DateTime,    default=datetime.datetime.utcnow)
 
 
 class Session(Base):
@@ -136,8 +153,14 @@ def set_sqlite_pragma(dbapi_conn, _):
 
 Base.metadata.create_all(engine)
 
-# Auto-migration for encrypted_images sender_id/recipient_id columns
+# Auto-migration for users & encrypted_images columns
 with engine.connect() as conn:
+    user_cols = [row[1] for row in conn.execute(sa_text("PRAGMA table_info(users)")).fetchall()]
+    if 'email' not in user_cols:
+        conn.execute(sa_text("ALTER TABLE users ADD COLUMN email VARCHAR(254)"))
+    if 'email_verified' not in user_cols:
+        conn.execute(sa_text("ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0"))
+
     cols = [row[1] for row in conn.execute(sa_text("PRAGMA table_info(encrypted_images)")).fetchall()]
     if 'sender_id' not in cols:
         conn.execute(sa_text("ALTER TABLE encrypted_images ADD COLUMN sender_id VARCHAR(36)"))
@@ -225,14 +248,175 @@ def require_auth(f):
     return decorated
 
 
+_EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
+OTP_EXPIRY_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
+
+
+def _is_valid_email(email: str) -> bool:
+    return bool(email and len(email) <= 254 and _EMAIL_RE.match(email))
+
+
+def _hash_otp(email: str, purpose: str, otp: str) -> str:
+    payload = f"{email}:{purpose}:{otp}:{SECRET_KEY}"
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _send_otp_email(recipient_email: str, otp: str, purpose: str) -> bool:
+    """Send OTP via SMTP if configured; otherwise log to console for local demo."""
+    smtp_host = os.environ.get('SMTP_HOST', '').strip()
+    smtp_port = int(os.environ.get('SMTP_PORT', '587'))
+    smtp_user = os.environ.get('SMTP_USER', '').strip()
+    smtp_pass = os.environ.get('SMTP_PASS', '').strip()
+    smtp_from = os.environ.get('SMTP_FROM', smtp_user or 'noreply@securevault.local').strip()
+
+    action_label = 'Account Registration' if purpose == 'register' else 'Password Reset'
+    if smtp_host and smtp_user and smtp_pass:
+        msg = EmailMessage()
+        msg['Subject'] = f'SecureVault — {action_label} OTP: {otp}'
+        msg['From'] = smtp_from
+        msg['To'] = recipient_email
+        msg.set_content(
+            f"Your SecureVault verification code for {action_label} is:\n\n"
+            f"    {otp}\n\n"
+            f"This code expires in {OTP_EXPIRY_MINUTES} minutes. "
+            f"If you did not request this, ignore this email."
+        )
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return True
+
+    print(f"\n[SecureVault OTP] Purpose={purpose} | To={recipient_email} | Code={otp}\n")
+    return False
+
+
+def _verify_email_otp(email: str, purpose: str, otp: str, consume: bool = True) -> tuple[bool, str]:
+    otp_clean = str(otp or '').strip()
+    if not re.fullmatch(r'\d{6}', otp_clean):
+        return False, 'Enter the 6-digit OTP sent to your email'
+
+    record = (
+        db_session.query(EmailOTP)
+        .filter_by(email=email, purpose=purpose, used=0)
+        .order_by(EmailOTP.created_at.desc())
+        .first()
+    )
+    if not record:
+        return False, 'No active OTP found. Please request a new OTP'
+    if record.expires_at < datetime.datetime.utcnow():
+        record.used = 1
+        db_session.commit()
+        return False, 'OTP has expired. Please request a new OTP'
+    if record.attempts >= OTP_MAX_ATTEMPTS:
+        record.used = 1
+        db_session.commit()
+        return False, 'Too many invalid attempts. Please request a new OTP'
+
+    if record.otp_hash != _hash_otp(email, purpose, otp_clean):
+        record.attempts += 1
+        db_session.commit()
+        remaining = max(0, OTP_MAX_ATTEMPTS - record.attempts)
+        return False, f'Invalid OTP ({remaining} attempts remaining)'
+
+    if consume:
+        record.used = 1
+        db_session.commit()
+    return True, ''
+
+
+def _get_authenticated_user():
+    auth = request.headers.get('Authorization', '')
+    if not auth.startswith('Bearer '):
+        return None
+    sess = db_session.query(Session).filter_by(
+        token_hash=_hash_token(auth[7:]), revoked=0
+    ).first()
+    if not sess or sess.expires_at < datetime.datetime.utcnow():
+        return None
+    return db_session.query(User).filter_by(id=sess.user_id, status='active').first()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  Auth Routes
 # ─────────────────────────────────────────────────────────────────────────────
+@app.route('/api/auth/send-otp', methods=['POST'])
+def send_otp():
+    data = request.get_json(silent=True) or {}
+    purpose = str(data.get('purpose', 'register')).strip().lower()
+    email = str(data.get('email', '')).strip().lower()
+    username = str(data.get('username', '')).strip().lower()
+
+    if purpose not in ('register', 'reset'):
+        return jsonify({'error': 'Invalid OTP purpose'}), 400
+    if not _is_valid_email(email):
+        return jsonify({'error': 'Please enter a valid email address'}), 400
+
+    if purpose == 'register':
+        if db_session.query(User).filter_by(email=email).first():
+            return jsonify({'error': 'An account with this email already exists'}), 409
+    else:
+        if not username:
+            return jsonify({'error': 'Username is required for password reset'}), 400
+        user = db_session.query(User).filter_by(username=username, email=email, status='active').first()
+        if not user:
+            return jsonify({'error': 'No active account matches this username and email'}), 404
+
+    # Invalidate previous unused OTPs for same email & purpose
+    db_session.query(EmailOTP).filter_by(email=email, purpose=purpose, used=0).update({'used': 1})
+
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = datetime.datetime.utcnow() + datetime.timedelta(minutes=OTP_EXPIRY_MINUTES)
+    db_session.add(EmailOTP(
+        email=email,
+        purpose=purpose,
+        otp_hash=_hash_otp(email, purpose, otp),
+        expires_at=expires_at,
+    ))
+    db_session.commit()
+
+    try:
+        sent_via_smtp = _send_otp_email(email, otp, purpose)
+    except Exception as exc:
+        return jsonify({'error': f'Failed to send OTP email: {exc}'}), 500
+
+    resp = {
+        'message': f'OTP sent to {email}',
+        'expires_in': OTP_EXPIRY_MINUTES * 60,
+        'demo_mode': not sent_via_smtp,
+    }
+    if not sent_via_smtp:
+        resp['dev_otp'] = otp
+    return jsonify(resp), 200
+
+
+@app.route('/api/auth/verify-otp', methods=['POST'])
+def verify_otp():
+    data = request.get_json(silent=True) or {}
+    purpose = str(data.get('purpose', 'register')).strip().lower()
+    email = str(data.get('email', '')).strip().lower()
+    otp = str(data.get('otp', '')).strip()
+
+    if purpose not in ('register', 'reset'):
+        return jsonify({'error': 'Invalid OTP purpose'}), 400
+    if not _is_valid_email(email):
+        return jsonify({'error': 'Please enter a valid email address'}), 400
+
+    ok, err = _verify_email_otp(email, purpose, otp, consume=False)
+    if not ok:
+        return jsonify({'error': err}), 400
+    return jsonify({'verified': True, 'message': 'OTP verified'}), 200
+
+
 @app.route('/api/auth/register', methods=['POST'])
 def register():
     data = request.get_json(silent=True) or {}
     username = str(data.get('username', '')).strip().lower()
     password = str(data.get('password', ''))
+    email = str(data.get('email', '')).strip().lower()
+    otp = str(data.get('otp', '')).strip()
+    is_quick_add = bool(data.get('quick_register')) and _get_authenticated_user() is not None
 
     if not username or not (3 <= len(username) <= 32):
         return jsonify({'error': 'Username must be 3–32 characters'}), 400
@@ -244,11 +428,65 @@ def register():
     if db_session.query(User).filter_by(username=username).first():
         return jsonify({'error': 'Username already taken'}), 409
 
-    user = User(username=username, password_hash=ph.hash(password))
+    if not is_quick_add:
+        if not _is_valid_email(email):
+            return jsonify({'error': 'A valid email address is required'}), 400
+        if db_session.query(User).filter_by(email=email).first():
+            return jsonify({'error': 'Email is already registered'}), 409
+        ok, err = _verify_email_otp(email, 'register', otp, consume=True)
+        if not ok:
+            return jsonify({'error': err}), 400
+        user = User(
+            username=username,
+            email=email,
+            email_verified=1,
+            password_hash=ph.hash(password),
+        )
+    else:
+        user = User(
+            username=username,
+            email=email if _is_valid_email(email) else None,
+            email_verified=0,
+            password_hash=ph.hash(password),
+        )
+
     db_session.add(user)
     db_session.commit()
     _log_event('USER_REGISTERED', user_id=user.id)
     return jsonify({'message': 'Account created', 'username': username}), 201
+
+
+@app.route('/api/auth/forgot-password/reset', methods=['POST'])
+def reset_password():
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username', '')).strip().lower()
+    email = str(data.get('email', '')).strip().lower()
+    otp = str(data.get('otp', '')).strip()
+    new_password = str(data.get('new_password', ''))
+
+    if not username:
+        return jsonify({'error': 'Username is required'}), 400
+    if not _is_valid_email(email):
+        return jsonify({'error': 'A valid email address is required'}), 400
+    if len(new_password) < 8:
+        return jsonify({'error': 'New password must be ≥ 8 characters'}), 400
+
+    user = db_session.query(User).filter_by(username=username, email=email, status='active').first()
+    if not user:
+        _log_event('PASSWORD_RESET_FAILED', result='FAILURE', severity='WARNING')
+        return jsonify({'error': 'No active account matches this username and email'}), 404
+
+    ok, err = _verify_email_otp(email, 'reset', otp, consume=True)
+    if not ok:
+        _log_event('PASSWORD_RESET_FAILED', user_id=user.id, result='FAILURE', severity='WARNING')
+        return jsonify({'error': err}), 400
+
+    user.password_hash = ph.hash(new_password)
+    # Revoke all existing sessions for security
+    db_session.query(Session).filter_by(user_id=user.id, revoked=0).update({'revoked': 1})
+    db_session.commit()
+    _log_event('PASSWORD_RESET_SUCCESS', user_id=user.id)
+    return jsonify({'message': 'Password reset successful. You can now log in.'}), 200
 
 
 @app.route('/api/auth/login', methods=['POST'])
